@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="JSON→XLS" />
+  <meta name="theme-color" content="#4f46e5" />
+  <title>JSON → Excel</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0a0a0f;
+      --surface: rgba(255,255,255,0.03);
+      --border: rgba(255,255,255,0.07);
+      --accent: #4f46e5;
+      --accent-light: #a5b4fc;
+      --green: #34d399;
+      --red: #f87171;
+      --text: #e8e8f0;
+      --muted: #6b7280;
+      --mono: 'DM Mono', monospace;
+      --display: 'Syne', sans-serif;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+      padding-top: var(--safe-top);
+      padding-bottom: var(--safe-bottom);
+    }
+
+    /* Ambient glow */
+    body::before {
+      content: '';
+      position: fixed;
+      top: -150px; left: -150px;
+      width: 400px; height: 400px;
+      background: radial-gradient(circle, rgba(99,102,241,0.12) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .app {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      max-width: 600px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 24px 16px 16px;
+      position: relative;
+      z-index: 1;
+      gap: 14px;
+    }
+
+    /* Header */
+    .header {
+      padding-bottom: 4px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent-light);
+      border: 1px solid rgba(99,102,241,0.3);
+      padding: 3px 10px;
+      border-radius: 2px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-family: var(--display);
+      font-size: 32px;
+      font-weight: 800;
+      line-height: 1.05;
+      background: linear-gradient(135deg, #e8e8f0 0%, #a5b4fc 50%, #34d399 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 11px;
+      margin-top: 6px;
+      letter-spacing: 0.04em;
+      line-height: 1.5;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255,255,255,0.02);
+    }
+    .card-label {
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent-light);
+      font-weight: 500;
+    }
+
+    /* Status indicator */
+    .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #1f2937;
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+    .dot.valid { background: var(--green); box-shadow: 0 0 8px rgba(52,211,153,0.5); }
+    .dot.error { background: var(--red); box-shadow: 0 0 8px rgba(248,113,113,0.5); }
+
+    /* Textarea */
+    textarea {
+      width: 100%;
+      min-height: 160px;
+      background: transparent;
+      border: none;
+      color: #c7d2fe;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.7;
+      padding: 14px 16px;
+      resize: vertical;
+      outline: none;
+      display: block;
+    }
+    textarea::placeholder { color: #2d3748; }
+
+    /* File drop */
+    .drop-zone {
+      margin: 0 12px 12px;
+      border: 1.5px dashed rgba(99,102,241,0.25);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      color: #4b5563;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .drop-zone:active, .drop-zone.dragging {
+      border-color: rgba(99,102,241,0.6);
+      background: rgba(99,102,241,0.06);
+      color: var(--accent-light);
+    }
+    .drop-icon { font-size: 22px; display: block; margin-bottom: 6px; }
+
+    /* Options */
+    .options-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      padding: 14px 16px;
+    }
+    .opt-label {
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+      margin-bottom: 5px;
+      display: block;
+    }
+    .opt-input {
+      width: 100%;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 8px 10px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .opt-input:focus { border-color: rgba(99,102,241,0.5); }
+
+    /* Toggle */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px 14px;
+    }
+    .toggle-wrap {
+      position: relative;
+      width: 38px; height: 22px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .toggle-wrap input { display: none; }
+    .t-track {
+      position: absolute; inset: 0;
+      background: #1f2937;
+      border-radius: 11px;
+      border: 1px solid rgba(255,255,255,0.1);
+      transition: background 0.2s;
+    }
+    .toggle-wrap input:checked + .t-track { background: var(--accent); }
+    .t-thumb {
+      position: absolute;
+      top: 4px; left: 4px;
+      width: 12px; height: 12px;
+      background: #9ca3af;
+      border-radius: 50%;
+      transition: transform 0.2s, background 0.2s;
+    }
+    .toggle-wrap input:checked ~ .t-thumb { transform: translateX(16px); background: #fff; }
+    .toggle-text { font-size: 11px; color: #9ca3af; letter-spacing: 0.04em; }
+
+    /* Preview */
+    .preview-body {
+      padding: 12px 16px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th {
+      background: rgba(99,102,241,0.1);
+      color: var(--accent-light);
+      padding: 7px 10px;
+      text-align: left;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+      border-bottom: 1px solid rgba(99,102,241,0.2);
+    }
+    td {
+      padding: 6px 10px;
+      color: #d1d5db;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      white-space: nowrap;
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    tr:last-child td { border-bottom: none; }
+    .empty-preview {
+      text-align: center;
+      padding: 28px;
+      color: #2d3748;
+      font-size: 12px;
+    }
+    .row-info { font-size: 10px; color: #374151; letter-spacing: 0.05em; }
+    .more-rows {
+      text-align: center;
+      padding: 8px;
+      color: #374151;
+      font-size: 10px;
+    }
+
+    /* Convert button */
+    .convert-btn {
+      width: 100%;
+      padding: 16px;
+      background: linear-gradient(135deg, #4338ca, #4f46e5, #6366f1);
+      border: none;
+      border-radius: 10px;
+      color: #fff;
+      font-family: var(--display);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+      -webkit-tap-highlight-color: transparent;
+      position: relative;
+      overflow: hidden;
+    }
+    .convert-btn::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.12), transparent);
+    }
+    .convert-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .convert-btn:active:not(:disabled) { transform: scale(0.98); opacity: 0.9; }
+
+    /* Messages */
+    .msg {
+      border-radius: 8px;
+      padding: 11px 14px;
+      font-size: 11px;
+      line-height: 1.6;
+      letter-spacing: 0.02em;
+    }
+    .msg.error { background: rgba(248,113,113,0.08); border: 1px solid rgba(248,113,113,0.2); color: var(--red); }
+    .msg.success { background: rgba(52,211,153,0.08); border: 1px solid rgba(52,211,153,0.2); color: var(--green); }
+
+    /* Install banner */
+    .install-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: rgba(99,102,241,0.1);
+      border: 1px solid rgba(99,102,241,0.25);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 11px;
+      color: var(--accent-light);
+    }
+    .install-banner.show { display: flex; }
+    .install-btn {
+      background: var(--accent);
+      border: none;
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 6px 14px;
+      border-radius: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Install Banner -->
+  <div class="install-banner" id="installBanner">
+    <span>📲 Installeer als app op je telefoon</span>
+    <button class="install-btn" id="installBtn">Installeren</button>
+  </div>
+
+  <!-- Header -->
+  <div class="header">
+    <div class="badge">⚡ Converter</div>
+    <h1>JSON → Excel</h1>
+    <p class="subtitle">Plak JSON of upload een bestand — download direct als .csv voor Excel</p>
+  </div>
+
+  <!-- JSON Input -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-label">JSON Invoer</span>
+      <span class="dot" id="statusDot"></span>
+    </div>
+    <textarea id="jsonInput" placeholder='[&#10;  { "naam": "Utrecht", "type": "Retail" },&#10;  { "naam": "Amsterdam", "type": "Retail" }&#10;]' spellcheck="false"></textarea>
+    <input type="file" accept=".json,.txt" id="fileInput" style="display:none" />
+    <div class="drop-zone" id="dropZone">
+      <span class="drop-icon">📂</span>
+      Tik om een .json bestand te kiezen
+    </div>
+  </div>
+
+  <!-- Options -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-label">Instellingen</span>
+    </div>
+    <div class="options-grid">
+      <div>
+        <label class="opt-label" for="filename">Bestandsnaam</label>
+        <input class="opt-input" id="filename" type="text" value="export" placeholder="export" />
+      </div>
+      <div>
+        <label class="opt-label" for="delimiter">Scheidingsteken</label>
+        <input class="opt-input" id="delimiter" type="text" value=";" placeholder=";" maxlength="1" />
+      </div>
+    </div>
+    <div class="toggle-row">
+      <label class="toggle-wrap">
+        <input type="checkbox" id="flattenToggle" checked />
+        <div class="t-track"></div>
+        <div class="t-thumb"></div>
+      </label>
+      <span class="toggle-text">Geneste objecten uitvouwen (flatten)</span>
+    </div>
+  </div>
+
+  <!-- Preview -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-label">Voorbeeld</span>
+      <span class="row-info" id="rowInfo"></span>
+    </div>
+    <div class="preview-body">
+      <div class="empty-preview" id="emptyPreview">Voer geldige JSON in om een preview te zien</div>
+      <div id="tableWrap" style="display:none"></div>
+      <div class="more-rows" id="moreRows" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- Convert -->
+  <button class="convert-btn" id="convertBtn" disabled>↓ Download als Excel (.csv)</button>
+
+  <div id="errorMsg" class="msg error" style="display:none"></div>
+  <div id="successMsg" class="msg success" style="display:none"></div>
+
+</div>
+
+<script>
+  // ── Utils ──────────────────────────────────────────────
+  function flatten(obj, prefix) {
+    prefix = prefix || '';
+    return Object.keys(obj).reduce(function(acc, k) {
+      var key = prefix ? prefix + '.' + k : k;
+      var val = obj[k];
+      if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
+        Object.assign(acc, flatten(val, key));
+      } else {
+        acc[key] = Array.isArray(val) ? JSON.stringify(val) : val;
+      }
+      return acc;
+    }, {});
+  }
+
+  function parseJSON(text) {
+    var parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) return parsed.map(function(r) {
+      return (typeof r === 'object' && r !== null) ? r : { value: r };
+    });
+    if (typeof parsed === 'object' && parsed !== null) return [parsed];
+    throw new Error('JSON moet een array of object zijn.');
+  }
+
+  function toCSV(rows, headers, delim) {
+    function esc(v) {
+      var s = (v === null || v === undefined) ? '' : String(v);
+      if (s.indexOf(delim) !== -1 || s.indexOf('"') !== -1 || s.indexOf('\n') !== -1) {
+        return '"' + s.replace(/"/g, '""') + '"';
+      }
+      return s;
+    }
+    var lines = [headers.map(esc).join(delim)];
+    rows.forEach(function(row) {
+      lines.push(headers.map(function(h) { return esc(row[h]); }).join(delim));
+    });
+    return lines.join('\n');
+  }
+
+  // ── State ──────────────────────────────────────────────
+  var state = { rows: null, headers: null };
+
+  // ── DOM ───────────────────────────────────────────────
+  var jsonInput     = document.getElementById('jsonInput');
+  var fileInput     = document.getElementById('fileInput');
+  var dropZone      = document.getElementById('dropZone');
+  var flattenToggle = document.getElementById('flattenToggle');
+  var convertBtn    = document.getElementById('convertBtn');
+  var statusDot     = document.getElementById('statusDot');
+  var emptyPreview  = document.getElementById('emptyPreview');
+  var tableWrap     = document.getElementById('tableWrap');
+  var moreRows      = document.getElementById('moreRows');
+  var rowInfo       = document.getElementById('rowInfo');
+  var errorMsg      = document.getElementById('errorMsg');
+  var successMsg    = document.getElementById('successMsg');
+
+  // ── Update preview ─────────────────────────────────────
+  function update(text) {
+    successMsg.style.display = 'none';
+    if (!text.trim()) {
+      setError(''); setPreview(null); return;
+    }
+    try {
+      var rows = parseJSON(text);
+      if (flattenToggle.checked) rows = rows.map(function(r) { return flatten(r); });
+      var keys = [];
+      var seen = {};
+      rows.forEach(function(r) {
+        Object.keys(r).forEach(function(k) {
+          if (!seen[k]) { seen[k] = true; keys.push(k); }
+        });
+      });
+      state.rows = rows; state.headers = keys;
+      setError(''); setPreview(rows, keys);
+    } catch(e) {
+      state.rows = null; state.headers = null;
+      setError(e.message); setPreview(null);
+    }
+  }
+
+  function setError(msg) {
+    statusDot.className = 'dot' + (msg ? ' error' : (jsonInput.value.trim() ? ' valid' : ''));
+    if (msg) {
+      errorMsg.textContent = '⚠ ' + msg;
+      errorMsg.style.display = 'block';
+      convertBtn.disabled = true;
+    } else {
+      errorMsg.style.display = 'none';
+    }
+  }
+
+  function setPreview(rows, headers) {
+    if (!rows) {
+      statusDot.className = 'dot' + (jsonInput.value.trim() ? ' error' : '');
+      emptyPreview.style.display = 'block';
+      tableWrap.style.display = 'none';
+      moreRows.style.display = 'none';
+      rowInfo.textContent = '';
+      convertBtn.disabled = true;
+      return;
+    }
+    statusDot.className = 'dot valid';
+    emptyPreview.style.display = 'none';
+    tableWrap.style.display = 'block';
+    convertBtn.disabled = false;
+    rowInfo.textContent = rows.length + ' rijen · ' + headers.length + ' kolommen';
+
+    var shown = rows.slice(0, 6);
+    var t = '<table><thead><tr>';
+    headers.forEach(function(h) { t += '<th>' + escHTML(h) + '</th>'; });
+    t += '</tr></thead><tbody>';
+    shown.forEach(function(row) {
+      t += '<tr>';
+      headers.forEach(function(h) {
+        var v = row[h];
+        var s = (v === null || v === undefined) ? '' : String(v);
+        t += '<td title="' + escHTML(s) + '">' + (s ? escHTML(s) : '<span style="color:#2d3748">—</span>') + '</td>';
+      });
+      t += '</tr>';
+    });
+    t += '</tbody></table>';
+    tableWrap.innerHTML = t;
+
+    if (rows.length > 6) {
+      moreRows.textContent = '+ ' + (rows.length - 6) + ' rijen niet weergegeven';
+      moreRows.style.display = 'block';
+    } else {
+      moreRows.style.display = 'none';
+    }
+  }
+
+  function escHTML(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ── Events ─────────────────────────────────────────────
+  jsonInput.addEventListener('input', function() { update(jsonInput.value); });
+
+  flattenToggle.addEventListener('change', function() { update(jsonInput.value); });
+
+  dropZone.addEventListener('click', function() { fileInput.click(); });
+  dropZone.addEventListener('dragover', function(e) { e.preventDefault(); dropZone.classList.add('dragging'); });
+  dropZone.addEventListener('dragleave', function() { dropZone.classList.remove('dragging'); });
+  dropZone.addEventListener('drop', function(e) {
+    e.preventDefault(); dropZone.classList.remove('dragging');
+    var f = e.dataTransfer.files[0]; if (!f) return;
+    readFile(f);
+  });
+  fileInput.addEventListener('change', function() {
+    if (fileInput.files[0]) readFile(fileInput.files[0]);
+  });
+
+  function readFile(f) {
+    var r = new FileReader();
+    r.onload = function(e) { jsonInput.value = e.target.result; update(e.target.result); };
+    r.readAsText(f);
+  }
+
+  convertBtn.addEventListener('click', function() {
+    if (!state.rows) return;
+    var delim = document.getElementById('delimiter').value || ';';
+    var csv = toCSV(state.rows, state.headers, delim);
+    var BOM = '\uFEFF';
+    var blob = new Blob([BOM + csv], { type: 'text/csv;charset=utf-8;' });
+    var fname = (document.getElementById('filename').value || 'export') + '.csv';
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = fname;
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a); URL.revokeObjectURL(url);
+    successMsg.textContent = '✓ Gedownload als "' + fname + '" — open in Excel of Google Sheets.';
+    successMsg.style.display = 'block';
+  });
+
+  // ── PWA Install ────────────────────────────────────────
+  var deferredPrompt = null;
+  var installBanner  = document.getElementById('installBanner');
+  var installBtn     = document.getElementById('installBtn');
+
+  window.addEventListener('beforeinstallprompt', function(e) {
+    e.preventDefault();
+    deferredPrompt = e;
+    installBanner.classList.add('show');
+  });
+
+  installBtn.addEventListener('click', function() {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(function() {
+      deferredPrompt = null;
+      installBanner.classList.remove('show');
+    });
+  });
+
+  window.addEventListener('appinstalled', function() {
+    installBanner.classList.remove('show');
+  });
+
+  // ── Service Worker ─────────────────────────────────────
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(function(){});
+  }
+</script>
+</body>
+</html>
